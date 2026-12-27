@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Configuration and salted PBKDF2 passcode hash for Vortyx or Vyraxia.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["vortyx", "vyraxia"] },
+        "displayName": { "type": "string", "maxLength": 40 },
+        "subjects": { "type": "array" },
+        "codeSalt": { "type": "string", "maxLength": 64 },
+        "codeHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "displayName", "subjects", "codeSalt", "codeHash", "createdAt"]
+    },
+    "Quest": {
+      "title": "Quest",
+      "description": "A single daily study quest scoped to a room and IST date.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "enum": ["vortyx", "vyraxia"] },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subject": { "type": "string", "enum": ["Physics", "Chemistry", "Math", "Biology", null] },
+        "tag": { "type": "string", "maxLength": 32 },
+        "completed": { "type": "boolean" },
+        "completedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["roomId", "dateKey", "title", "completed", "createdAt", "updatedAt"]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "A recorded study focus session scoped to a room, subject, and IST date.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "enum": ["vortyx", "vyraxia"] },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "subject": { "type": "string", "enum": ["Physics", "Chemistry", "Math", "Biology"] },
+        "durationSeconds": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 160 },
+        "source": { "type": "string", "enum": ["timer", "manual"] },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["roomId", "dateKey", "subject", "durationSeconds", "source", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "Room" },
+      "description": "Stores room metadata and salted PBKDF2 passcode hashes for vortyx and vyraxia."
+    },
+    "/quests/{questId}": {
+      "schema": { "$ref": "Quest" },
+      "description": "Daily quests indexed by IST dateKey for dashboard, stats, and Discord export cards."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "StudySession" },
+      "description": "Recorded timer and manual study sessions indexed by IST dateKey."
+    }
+  }
+}

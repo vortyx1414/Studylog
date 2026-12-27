@@ -1,0 +1,106 @@
+rules_version = '2';
+
+// Studylog Firestore Security Rules (paste into Firebase Console → studylog-ae935 → Firestore Database → Rules → Publish)
+// Note: Because Studylog uses private two-room passcodes (no Google/Email sign-in),
+// these rules enforce strict schema, length, subject-per-room, immutability, and write-once room setup invariants.
+// For account-level authentication enforcement, enable Firebase Authentication (Email/Password or Google) later.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidIso(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isValidSubjectForRoom(roomId, subject) {
+      return (roomId == 'vortyx' && subject in ['Physics', 'Chemistry', 'Math'])
+        || (roomId == 'vyraxia' && subject in ['Physics', 'Chemistry', 'Biology']);
+    }
+
+    function isValidRoom(data, roomId) {
+      return roomId in ['vortyx', 'vyraxia']
+        && data.keys().hasAll(['id', 'displayName', 'subjects', 'codeSalt', 'codeHash', 'createdAt'])
+        && data.keys().hasOnly(['id', 'displayName', 'subjects', 'codeSalt', 'codeHash', 'createdAt'])
+        && data.id == roomId
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 40
+        && data.subjects is list && data.subjects.size() == 3
+        && data.codeSalt is string && data.codeSalt.size() == 32 && data.codeSalt.matches('^[a-f0-9]+$')
+        && data.codeHash is string && data.codeHash.size() == 64 && data.codeHash.matches('^[a-f0-9]+$')
+        && isValidIso(data.createdAt);
+    }
+
+    function isValidQuest(data) {
+      return data.keys().hasAll(['roomId', 'dateKey', 'title', 'subject', 'tag', 'completed', 'completedAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'dateKey', 'title', 'subject', 'tag', 'completed', 'completedAt', 'createdAt', 'updatedAt'])
+        && data.roomId in ['vortyx', 'vyraxia']
+        && isValidDateKey(data.dateKey)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 140
+        && (data.subject == null || isValidSubjectForRoom(data.roomId, data.subject))
+        && (data.tag == null || (data.tag is string && data.tag.size() <= 32))
+        && data.completed is bool
+        && (data.completedAt == null || isValidIso(data.completedAt))
+        && isValidIso(data.createdAt)
+        && isValidIso(data.updatedAt);
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll(['roomId', 'dateKey', 'subject', 'durationSeconds', 'note', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'dateKey', 'subject', 'durationSeconds', 'note', 'source', 'createdAt', 'updatedAt'])
+        && data.roomId in ['vortyx', 'vyraxia']
+        && isValidDateKey(data.dateKey)
+        && isValidSubjectForRoom(data.roomId, data.subject)
+        && data.durationSeconds is int && data.durationSeconds > 0 && data.durationSeconds <= 86400
+        && (data.note == null || (data.note is string && data.note.size() <= 160))
+        && data.source in ['timer', 'manual']
+        && isValidIso(data.createdAt)
+        && isValidIso(data.updatedAt);
+    }
+
+    // Room passcode setup is write-once (cannot overwrite or delete once created)
+    match /rooms/{roomId} {
+      allow get: if roomId in ['vortyx', 'vyraxia'];
+      allow list: if false;
+      allow create: if isValidId(roomId) && isValidRoom(request.resource.data, roomId);
+      allow update, delete: if false;
+    }
+
+    // Quests collection
+    match /quests/{questId} {
+      allow get: if isValidId(questId);
+      allow list: if request.query.limit <= 600;
+      allow create: if isValidId(questId) && isValidQuest(request.resource.data);
+      allow update: if isValidId(questId)
+        && isValidQuest(request.resource.data)
+        && request.resource.data.roomId == resource.data.roomId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'subject', 'tag', 'completed', 'completedAt', 'updatedAt']);
+      allow delete: if isValidId(questId);
+    }
+
+    // Study sessions collection
+    match /sessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if request.query.limit <= 600;
+      allow create: if isValidId(sessionId) && isValidSession(request.resource.data);
+      allow update: if isValidId(sessionId)
+        && isValidSession(request.resource.data)
+        && request.resource.data.roomId == resource.data.roomId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['subject', 'durationSeconds', 'note', 'dateKey', 'updatedAt']);
+      allow delete: if isValidId(sessionId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Studylog",
+  "description": "Private couples study tracker and daily quest log for Vortyx and Vyraxia with IST rollovers, subject analytics, and Discord card exports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
