@@ -178,6 +178,11 @@ export function DashboardView({
   // Carry over state
   const [carryingOver, setCarryingOver] = useState(false);
 
+  // Scoped inline errors so failed saves/ticks are unmistakably visible next to the action
+  const [questError, setQuestError] = useState<string | null>(null);
+  const [timerError, setTimerError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+
   function addPending(id: string) {
     setPendingIds((prev) => new Set(prev).add(id));
   }
@@ -196,6 +201,7 @@ export function DashboardView({
     const title = questTitle.trim();
     if (!title) return;
     setAddingQuest(true);
+    setQuestError(null);
     onError(null);
     try {
       await api.createQuest({
@@ -208,7 +214,7 @@ export function DashboardView({
       setQuestTag('');
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to add quest.');
+      setQuestError(err instanceof ApiError ? err.message : 'Failed to add quest. Please try again.');
     } finally {
       setAddingQuest(false);
     }
@@ -218,6 +224,7 @@ export function DashboardView({
     if (pendingIds.has(quest.id)) return;
     const nextCompleted = !quest.completed;
     addPending(quest.id);
+    setQuestError(null);
     onError(null);
     try {
       await api.updateQuest(quest.id, { completed: nextCompleted });
@@ -227,7 +234,7 @@ export function DashboardView({
       }
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to update quest.');
+      setQuestError(err instanceof ApiError ? err.message : 'Failed to update quest. Please try again.');
     } finally {
       removePending(quest.id);
     }
@@ -246,6 +253,7 @@ export function DashboardView({
     const title = editQuestTitle.trim();
     if (!title) return;
     addPending(questId);
+    setQuestError(null);
     onError(null);
     try {
       await api.updateQuest(questId, {
@@ -256,7 +264,7 @@ export function DashboardView({
       setEditingQuestId(null);
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to save quest.');
+      setQuestError(err instanceof ApiError ? err.message : 'Failed to save quest changes.');
     } finally {
       removePending(questId);
     }
@@ -265,12 +273,13 @@ export function DashboardView({
   async function handleDeleteQuest(questId: string) {
     if (pendingIds.has(questId)) return;
     addPending(questId);
+    setQuestError(null);
     onError(null);
     try {
       await api.deleteQuest(questId);
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to delete quest.');
+      setQuestError(err instanceof ApiError ? err.message : 'Failed to delete quest.');
     } finally {
       removePending(questId);
     }
@@ -279,16 +288,17 @@ export function DashboardView({
   async function handleCarryOver() {
     if (carryingOver) return;
     setCarryingOver(true);
+    setQuestError(null);
     onError(null);
     try {
       const yesterday = shiftDateKey(todayKey, -1);
       const res = await api.carryOverQuests(yesterday, todayKey);
       if (res.copied.length === 0) {
-        onError('No unfinished quests found from yesterday to carry over.');
+        setQuestError('No unfinished quests found from yesterday to carry over.');
       }
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Could not carry over quests.');
+      setQuestError(err instanceof ApiError ? err.message : 'Could not carry over quests.');
     } finally {
       setCarryingOver(false);
     }
@@ -330,10 +340,11 @@ export function DashboardView({
         ? timer.elapsedSeconds + Math.max(0, Math.floor((Date.now() - timer.startedAtMs) / 1000))
         : timer.elapsedSeconds;
     if (totalSec < 10) {
-      onError('Record at least 10 seconds before saving a study session.');
+      setTimerError('Record at least 10 seconds before saving a study session.');
       return;
     }
     setSavingTimer(true);
+    setTimerError(null);
     onError(null);
     try {
       await api.createSession({
@@ -352,7 +363,7 @@ export function DashboardView({
       setTimerNote('');
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to save study session.');
+      setTimerError(err instanceof ApiError ? err.message : 'Failed to save study session. Your timer was kept here.');
     } finally {
       setSavingTimer(false);
     }
@@ -365,14 +376,15 @@ export function DashboardView({
     const m = Math.max(0, Number(manualMinutes) || 0);
     const durationSeconds = Math.round(h * 3600 + m * 60);
     if (durationSeconds <= 0) {
-      onError('Enter a duration greater than 0 minutes.');
+      setSessionError('Enter a duration greater than 0 minutes.');
       return;
     }
     if (durationSeconds > FIELD_LIMITS.maxSessionSeconds) {
-      onError('A single study session cannot exceed 24 hours.');
+      setSessionError('A single study session cannot exceed 24 hours.');
       return;
     }
     setSavingManual(true);
+    setSessionError(null);
     onError(null);
     try {
       await api.createSession({
@@ -388,7 +400,7 @@ export function DashboardView({
       setShowManualForm(false);
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to log session.');
+      setSessionError(err instanceof ApiError ? err.message : 'Failed to log session.');
     } finally {
       setSavingManual(false);
     }
@@ -412,10 +424,11 @@ export function DashboardView({
     const m = Math.max(0, Number(editSessionMinutes) || 0);
     const durationSeconds = Math.round(h * 3600 + m * 60);
     if (durationSeconds <= 0 || durationSeconds > FIELD_LIMITS.maxSessionSeconds) {
-      onError('Duration must be between 1 minute and 24 hours.');
+      setSessionError('Duration must be between 1 minute and 24 hours.');
       return;
     }
     addPending(sessionId);
+    setSessionError(null);
     onError(null);
     try {
       await api.updateSession(sessionId, {
@@ -426,7 +439,7 @@ export function DashboardView({
       setEditingSessionId(null);
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to update session.');
+      setSessionError(err instanceof ApiError ? err.message : 'Failed to update session.');
     } finally {
       removePending(sessionId);
     }
@@ -435,12 +448,13 @@ export function DashboardView({
   async function handleDeleteSession(sessionId: string) {
     if (pendingIds.has(sessionId)) return;
     addPending(sessionId);
+    setSessionError(null);
     onError(null);
     try {
       await api.deleteSession(sessionId);
       await onRefresh();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to delete session.');
+      setSessionError(err instanceof ApiError ? err.message : 'Failed to delete session.');
     } finally {
       removePending(sessionId);
     }
@@ -606,6 +620,23 @@ export function DashboardView({
               />
             </div>
           </form>
+
+          {questError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-danger/35 bg-danger-soft px-3.5 py-2.5 text-xs text-danger animate-fade-up"
+            >
+              <span className="leading-relaxed">{questError}</span>
+              <button
+                type="button"
+                onClick={() => setQuestError(null)}
+                aria-label="Dismiss quest error"
+                className="shrink-0 w-6 h-6 rounded-md border border-danger/20 bg-surface/80 flex items-center justify-center hover:bg-danger/10 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Quest Checklist */}
           {loading && !summary ? (
@@ -864,6 +895,23 @@ export function DashboardView({
               </div>
             )}
 
+            {timerError && (
+              <div
+                role="alert"
+                className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-danger/35 bg-danger-soft px-3.5 py-2.5 text-xs text-danger animate-fade-up"
+              >
+                <span className="leading-relaxed">{timerError}</span>
+                <button
+                  type="button"
+                  onClick={() => setTimerError(null)}
+                  aria-label="Dismiss timer error"
+                  className="shrink-0 w-6 h-6 rounded-md border border-danger/20 bg-surface/80 flex items-center justify-center hover:bg-danger/10 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Today's subject totals inline */}
             <div className="mt-6 pt-5 border-t border-line space-y-3">
               {profile.subjects.map((subject) => {
@@ -911,6 +959,23 @@ export function DashboardView({
                 <span>{showManualForm ? 'Close' : 'Log manually'}</span>
               </button>
             </div>
+
+            {sessionError && (
+              <div
+                role="alert"
+                className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-danger/35 bg-danger-soft px-3.5 py-2.5 text-xs text-danger animate-fade-up"
+              >
+                <span className="leading-relaxed">{sessionError}</span>
+                <button
+                  type="button"
+                  onClick={() => setSessionError(null)}
+                  aria-label="Dismiss session error"
+                  className="shrink-0 w-6 h-6 rounded-md border border-danger/20 bg-surface/80 flex items-center justify-center hover:bg-danger/10 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {showManualForm && (
               <form

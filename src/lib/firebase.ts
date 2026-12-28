@@ -45,8 +45,14 @@ export function formatFriendlyFirestoreError(error: unknown): string {
   if (code === 'permission-denied' || raw.includes('Missing or insufficient permissions')) {
     return 'Firestore blocked access. Open Firebase Console (studylog-ae935) → Firestore Database → Rules, publish the rules from firestore.rules, and retry.';
   }
-  if (code === 'unavailable' || raw.toLowerCase().includes('client is offline')) {
-    return 'Unable to reach Firebase Firestore right now. Check your internet connection and retry.';
+  if (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    raw.toLowerCase().includes('client is offline') ||
+    raw.toLowerCase().includes('failed to fetch') ||
+    raw.toLowerCase().includes('network')
+  ) {
+    return 'You appear to be offline or the connection dropped. Nothing was confirmed as saved—reconnect and try again.';
   }
   if (code === 'resource-exhausted' || raw.toLowerCase().includes('quota exceeded')) {
     return 'Firebase free-tier daily quota was reached. Quota resets tomorrow.';

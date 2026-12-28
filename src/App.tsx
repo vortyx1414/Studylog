@@ -14,6 +14,10 @@ import { StatsView } from './components/StatsView.tsx';
 import { LeaderboardView } from './components/LeaderboardView.tsx';
 import { ExportModal } from './components/ExportModal.tsx';
 import { SlidingTabs } from './components/SlidingTabs.tsx';
+import { OfflineBanner } from './components/OfflineBanner.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import { PWAUpdatePrompt } from './components/PWAUpdatePrompt.tsx';
+import { useOnlineStatus } from './hooks/useOnlineStatus.ts';
 
 type NavTab = 'dashboard' | 'stats' | 'leaderboard';
 
@@ -37,6 +41,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const isOnline = useOnlineStatus();
 
   // Own today summary
   const [todaySummary, setTodaySummary] = useState<DaySummary | null>(null);
@@ -125,6 +130,18 @@ export default function App() {
     }
   }, [session, todayKey, refreshToday]);
 
+  // Automatically re-sync verified server state when connectivity returns
+  useEffect(() => {
+    if (!isOnline) return;
+    if (session) {
+      setErrorBanner(null);
+      refreshToday();
+    } else if (bootError) {
+      checkAuthStatus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline]);
+
   function handleUnlocked(payload: UnlockResponse) {
     setAuthToken(payload.token);
     setTodayKey(payload.todayKey || getISTDateKey());
@@ -157,26 +174,33 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="min-h-screen bg-paper flex items-center justify-center">
-        <div className="px-6 py-4 rounded-xl border border-line bg-surface shadow-card">
-          <p className="font-display text-lg text-ink-muted">Opening Studylog…</p>
+      <div className="min-h-screen bg-paper flex flex-col">
+        <OfflineBanner />
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div className="px-6 py-4 rounded-xl border border-line bg-surface shadow-card">
+            <p className="font-display text-lg text-ink-muted">Opening Studylog…</p>
+          </div>
         </div>
+        <PWAUpdatePrompt />
       </div>
     );
   }
 
   if (!session) {
     return (
-      <RoomGate
-        configured={configured}
-        bootError={bootError}
-        onRetryStatus={checkAuthStatus}
-        onSetupComplete={() => {
-          setBootError(null);
-          setConfigured(true);
-        }}
-        onUnlocked={handleUnlocked}
-      />
+      <>
+        <RoomGate
+          configured={configured}
+          bootError={bootError}
+          onRetryStatus={checkAuthStatus}
+          onSetupComplete={() => {
+            setBootError(null);
+            setConfigured(true);
+          }}
+          onUnlocked={handleUnlocked}
+        />
+        <PWAUpdatePrompt />
+      </>
     );
   }
 
@@ -184,7 +208,7 @@ export default function App() {
     <div className="min-h-screen bg-paper text-ink flex flex-col">
       {/* Crisp bordered Top Bar: 3-zone on md+, compact 2-zone on mobile (zero overflow, well under 15% sticky cap) */}
       <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur-sm border-b border-line shadow-[0_1px_0_rgba(30,32,40,0.03)]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-6">
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
@@ -203,14 +227,18 @@ export default function App() {
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => handleOpenExport('quests')}
-            className="h-9 px-3.5 sm:px-4 rounded-lg border border-ink bg-ink text-white text-xs sm:text-sm font-medium hover:bg-ink/90 shadow-btn btn-tactile whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Export Card
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => handleOpenExport('quests')}
+              className="h-9 px-3.5 sm:px-4 rounded-lg border border-ink bg-ink text-white text-xs sm:text-sm font-medium hover:bg-ink/90 shadow-btn btn-tactile whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Export Card
+            </button>
+          </div>
         </div>
+        <OfflineBanner />
       </header>
 
       {/* Main Content Container */}
@@ -286,6 +314,8 @@ export default function App() {
         initialMode={exportMode}
         initialDateKey={exportDate}
       />
+
+      <PWAUpdatePrompt />
     </div>
   );
 }

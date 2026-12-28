@@ -3,6 +3,8 @@ import { Check, Copy, Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { ASSET_URLS, FIELD_LIMITS, type UnlockResponse } from '../shared/types.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { FIRESTORE_RULES_SNIPPET } from '../lib/firebase.ts';
+import { OfflineBanner } from './OfflineBanner.tsx';
+import { PWAInstallButton } from './PWAInstallButton.tsx';
 
 interface RoomGateProps {
   configured: boolean;
@@ -97,14 +99,18 @@ export function RoomGate({
   return (
     <div className="min-h-screen bg-paper flex flex-col">
       <header className="w-full bg-surface/95 backdrop-blur-sm border-b border-line shadow-[0_1px_0_rgba(30,32,40,0.03)]">
-        <div className="max-w-[1200px] mx-auto px-6 h-16 flex items-center justify-between">
-          <span className="font-display text-xl font-semibold tracking-tight text-ink whitespace-nowrap">
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+          <span className="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink whitespace-nowrap">
             Studylog
           </span>
-          <span className="text-xs text-ink-muted whitespace-nowrap">
-            India Standard Time (UTC+5:30)
-          </span>
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <span className="hidden sm:inline text-xs text-ink-muted whitespace-nowrap">
+              India Standard Time (UTC+5:30)
+            </span>
+            <PWAInstallButton />
+          </div>
         </div>
+        <OfflineBanner />
       </header>
 
       <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-6 py-6 sm:py-10 flex items-center">
@@ -152,14 +158,16 @@ export function RoomGate({
                 >
                   <p className="leading-relaxed">{bootError}</p>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleCopyRules}
-                      className="h-8 px-3 rounded-md border border-danger/30 bg-surface text-xs font-medium text-danger hover:bg-danger/10 btn-tactile inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      {copiedRules ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedRules ? 'Rules copied' : 'Copy Firestore rules'}</span>
-                    </button>
+                    {!bootError.toLowerCase().includes('offline') && (
+                      <button
+                        type="button"
+                        onClick={handleCopyRules}
+                        className="h-8 px-3 rounded-md border border-danger/30 bg-surface text-xs font-medium text-danger hover:bg-danger/10 btn-tactile inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedRules ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedRules ? 'Rules copied' : 'Copy Firestore rules'}</span>
+                      </button>
+                    )}
                     {onRetryStatus && (
                       <button
                         type="button"

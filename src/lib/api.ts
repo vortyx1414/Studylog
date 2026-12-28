@@ -77,10 +77,53 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  offline: boolean;
+  constructor(message: string, status: number, offline = false) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.offline = offline;
+  }
+}
+
+const FIRESTORE_READ_TIMEOUT_MS = 12000;
+const FIRESTORE_WRITE_TIMEOUT_MS = 12000;
+
+export function isBrowserOnline(): boolean {
+  return typeof navigator !== 'undefined' ? navigator.onLine : true;
+}
+
+function assertOnline(actionLabel: string): void {
+  if (!isBrowserOnline()) {
+    throw new ApiError(
+      `You are offline. ${actionLabel} could not be completed until you reconnect.`,
+      503,
+      true,
+    );
+  }
+}
+
+async function withFirestoreTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+): Promise<T> {
+  let timerId: number | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = window.setTimeout(() => {
+      reject(new ApiError(timeoutMessage, 504, true));
+    }, timeoutMs);
+  });
+
+  // Prevent unhandled rejections if the underlying Firestore promise settles after timeout.
+  promise.catch(() => {});
+
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
+    }
   }
 }
 
@@ -204,28 +247,41 @@ function mapSessionDoc(id: string, data: Record<string, unknown>): StudySession 
 // Single-field dateKey range queries work out of the box on new Firestore databases
 // with zero manual composite indexes required, and stay tiny for a 2-user couple's app.
 async function fetchQuestsForDate(dateKey: string): Promise<QuestItem[]> {
+  assertOnline('Loading quests');
   try {
     const q = query(collection(db, 'quests'), where('dateKey', '==', dateKey), limit(150));
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(
+      getDocs(q),
+      FIRESTORE_READ_TIMEOUT_MS,
+      'Connection dropped while loading quests. Reconnect and try again.',
+    );
     return snap.docs.map((d) => mapQuestDoc(d.id, d.data() as Record<string, unknown>));
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     logFirestoreError(err, OperationType.LIST, 'quests');
-    throw new ApiError(formatFriendlyFirestoreError(err), 500);
+    throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
   }
 }
 
 async function fetchSessionsForDate(dateKey: string): Promise<StudySession[]> {
+  assertOnline('Loading study sessions');
   try {
     const q = query(collection(db, 'sessions'), where('dateKey', '==', dateKey), limit(150));
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(
+      getDocs(q),
+      FIRESTORE_READ_TIMEOUT_MS,
+      'Connection dropped while loading study sessions. Reconnect and try again.',
+    );
     return snap.docs.map((d) => mapSessionDoc(d.id, d.data() as Record<string, unknown>));
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     logFirestoreError(err, OperationType.LIST, 'sessions');
-    throw new ApiError(formatFriendlyFirestoreError(err), 500);
+    throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
   }
 }
 
 async function fetchQuestsForRange(startDate: string, endDate: string): Promise<QuestItem[]> {
+  assertOnline('Loading quest history');
   try {
     const q = query(
       collection(db, 'quests'),
@@ -233,15 +289,21 @@ async function fetchQuestsForRange(startDate: string, endDate: string): Promise<
       where('dateKey', '<=', endDate),
       limit(600),
     );
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(
+      getDocs(q),
+      FIRESTORE_READ_TIMEOUT_MS,
+      'Connection dropped while loading quest history. Reconnect and try again.',
+    );
     return snap.docs.map((d) => mapQuestDoc(d.id, d.data() as Record<string, unknown>));
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     logFirestoreError(err, OperationType.LIST, 'quests');
-    throw new ApiError(formatFriendlyFirestoreError(err), 500);
+    throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
   }
 }
 
 async function fetchSessionsForRange(startDate: string, endDate: string): Promise<StudySession[]> {
+  assertOnline('Loading study history');
   try {
     const q = query(
       collection(db, 'sessions'),
@@ -249,11 +311,16 @@ async function fetchSessionsForRange(startDate: string, endDate: string): Promis
       where('dateKey', '<=', endDate),
       limit(600),
     );
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(
+      getDocs(q),
+      FIRESTORE_READ_TIMEOUT_MS,
+      'Connection dropped while loading study history. Reconnect and try again.',
+    );
     return snap.docs.map((d) => mapSessionDoc(d.id, d.data() as Record<string, unknown>));
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     logFirestoreError(err, OperationType.LIST, 'sessions');
-    throw new ApiError(formatFriendlyFirestoreError(err), 500);
+    throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
   }
 }
 
@@ -317,22 +384,29 @@ function buildRangeStatsFromRecords(
 
 export const api = {
   async getAuthStatus(): Promise<AuthStatusResponse> {
+    assertOnline('Checking room status');
     try {
-      const [vSnap, ySnap] = await Promise.all([
-        getDoc(doc(db, 'rooms', 'vortyx')),
-        getDoc(doc(db, 'rooms', 'vyraxia')),
-      ]);
+      const [vSnap, ySnap] = await withFirestoreTimeout(
+        Promise.all([
+          getDoc(doc(db, 'rooms', 'vortyx')),
+          getDoc(doc(db, 'rooms', 'vyraxia')),
+        ]),
+        FIRESTORE_READ_TIMEOUT_MS,
+        'Connection dropped while reaching Firebase Firestore. Reconnect and retry.',
+      );
       return {
         configured: vSnap.exists() && ySnap.exists(),
         managedByEnv: false,
       };
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.GET, 'rooms');
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
   async setupRoomCodes(vortyxCode: string, vyraxiaCode: string): Promise<{ configured: boolean }> {
+    assertOnline('Saving room codes');
     const vTrim = vortyxCode.trim();
     const yTrim = vyraxiaCode.trim();
 
@@ -381,18 +455,24 @@ export const api = {
     };
 
     try {
-      await Promise.all([
-        setDoc(doc(db, 'rooms', 'vortyx'), vDoc),
-        setDoc(doc(db, 'rooms', 'vyraxia'), yDoc),
-      ]);
+      await withFirestoreTimeout(
+        Promise.all([
+          setDoc(doc(db, 'rooms', 'vortyx'), vDoc),
+          setDoc(doc(db, 'rooms', 'vyraxia'), yDoc),
+        ]),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before room codes were confirmed as saved. Reconnect and retry.',
+      );
       return { configured: true };
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.WRITE, 'rooms');
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
   async unlock(code: string): Promise<UnlockResponse> {
+    assertOnline('Unlocking your room');
     const trimmed = code.trim();
     if (!trimmed || trimmed.length > FIELD_LIMITS.roomCodeMax) {
       throw new ApiError('Invalid room code.', 401);
@@ -400,12 +480,15 @@ export const api = {
 
     let snaps;
     try {
-      snaps = await Promise.all(
-        ROOM_IDS.map((id) => getDoc(doc(db, 'rooms', id))),
+      snaps = await withFirestoreTimeout(
+        Promise.all(ROOM_IDS.map((id) => getDoc(doc(db, 'rooms', id)))),
+        FIRESTORE_READ_TIMEOUT_MS,
+        'Connection dropped while verifying your room code. Reconnect and try again.',
       );
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.GET, 'rooms');
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
 
     if (!snaps.every((s) => s.exists())) {
@@ -493,6 +576,7 @@ export const api = {
     dateKey: string;
   }): Promise<QuestItem> {
     const roomId = requireRoomSession();
+    assertOnline('Adding this quest');
     const title = sanitizeString(input.title, FIELD_LIMITS.questTitleMax);
     if (!title) {
       throw new ApiError('Quest title is required.', 400);
@@ -523,16 +607,22 @@ export const api = {
     };
 
     try {
-      const ref = await addDoc(collection(db, 'quests'), payload);
+      const ref = await withFirestoreTimeout(
+        addDoc(collection(db, 'quests'), payload),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before this quest was confirmed as saved. Reconnect and try again.',
+      );
       return { id: ref.id, ...payload };
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.CREATE, 'quests');
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
   async carryOverQuests(fromDate: string, toDate: string): Promise<{ copied: QuestItem[] }> {
     const roomId = requireRoomSession();
+    assertOnline('Carrying over quests');
     if (!isValidDateKey(fromDate) || !isValidDateKey(toDate) || fromDate === toDate) {
       throw new ApiError('Invalid dates for carry-over.', 400);
     }
@@ -583,11 +673,16 @@ export const api = {
     }
 
     try {
-      await batch.commit();
+      await withFirestoreTimeout(
+        batch.commit(),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before carried-over quests were confirmed. Reconnect and refresh before retrying.',
+      );
       return { copied };
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.WRITE, 'quests');
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
@@ -596,14 +691,20 @@ export const api = {
     patch: Partial<Pick<QuestItem, 'title' | 'subject' | 'tag' | 'completed'>>,
   ): Promise<QuestItem> {
     const roomId = requireRoomSession();
+    assertOnline('Updating this quest');
     const ref = doc(db, 'quests', id);
 
     let snap;
     try {
-      snap = await getDoc(ref);
+      snap = await withFirestoreTimeout(
+        getDoc(ref),
+        FIRESTORE_READ_TIMEOUT_MS,
+        'Connection dropped while checking this quest. Reconnect and try again.',
+      );
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.GET, `quests/${id}`);
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
 
     if (!snap.exists()) {
@@ -644,32 +745,46 @@ export const api = {
     }
 
     try {
-      await updateDoc(ref, updates);
+      await withFirestoreTimeout(
+        updateDoc(ref, updates),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before this quest update was confirmed. Reconnect and try again.',
+      );
       return { ...existing, ...updates } as QuestItem;
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.UPDATE, `quests/${id}`);
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
   async deleteQuest(id: string): Promise<{ ok: boolean }> {
     const roomId = requireRoomSession();
+    assertOnline('Deleting this quest');
     const ref = doc(db, 'quests', id);
 
     try {
-      const snap = await getDoc(ref);
+      const snap = await withFirestoreTimeout(
+        getDoc(ref),
+        FIRESTORE_READ_TIMEOUT_MS,
+        'Connection dropped while checking this quest. Reconnect and try again.',
+      );
       if (!snap.exists()) {
         throw new ApiError('Quest not found.', 404);
       }
       if ((snap.data() as Record<string, unknown>).roomId !== roomId) {
         throw new ApiError('You cannot delete your partner’s quests.', 403);
       }
-      await deleteDoc(ref);
+      await withFirestoreTimeout(
+        deleteDoc(ref),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before this quest deletion was confirmed. Reconnect and try again.',
+      );
       return { ok: true };
     } catch (err) {
       if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.DELETE, `quests/${id}`);
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
@@ -681,6 +796,7 @@ export const api = {
     dateKey: string;
   }): Promise<StudySession> {
     const roomId = requireRoomSession();
+    assertOnline('Saving this study session');
     if (!isValidSubjectForRoom(roomId, input.subject)) {
       throw new ApiError(`Subject must be one of: ${ROOM_PROFILES[roomId].subjects.join(', ')}.`, 400);
     }
@@ -708,11 +824,16 @@ export const api = {
     };
 
     try {
-      const ref = await addDoc(collection(db, 'sessions'), payload);
+      const ref = await withFirestoreTimeout(
+        addDoc(collection(db, 'sessions'), payload),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before this study session was confirmed as saved. Your time is still kept here—reconnect and save again.',
+      );
       return { id: ref.id, ...payload };
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.CREATE, 'sessions');
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
@@ -721,14 +842,20 @@ export const api = {
     patch: Partial<Pick<StudySession, 'subject' | 'durationSeconds' | 'note' | 'dateKey'>>,
   ): Promise<StudySession> {
     const roomId = requireRoomSession();
+    assertOnline('Updating this study session');
     const ref = doc(db, 'sessions', id);
 
     let snap;
     try {
-      snap = await getDoc(ref);
+      snap = await withFirestoreTimeout(
+        getDoc(ref),
+        FIRESTORE_READ_TIMEOUT_MS,
+        'Connection dropped while checking this study session. Reconnect and try again.',
+      );
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.GET, `sessions/${id}`);
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
 
     if (!snap.exists()) {
@@ -770,32 +897,46 @@ export const api = {
     }
 
     try {
-      await updateDoc(ref, updates);
+      await withFirestoreTimeout(
+        updateDoc(ref, updates),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before this study session update was confirmed. Reconnect and try again.',
+      );
       return { ...existing, ...updates } as StudySession;
     } catch (err) {
+      if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.UPDATE, `sessions/${id}`);
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 
   async deleteSession(id: string): Promise<{ ok: boolean }> {
     const roomId = requireRoomSession();
+    assertOnline('Deleting this study session');
     const ref = doc(db, 'sessions', id);
 
     try {
-      const snap = await getDoc(ref);
+      const snap = await withFirestoreTimeout(
+        getDoc(ref),
+        FIRESTORE_READ_TIMEOUT_MS,
+        'Connection dropped while checking this study session. Reconnect and try again.',
+      );
       if (!snap.exists()) {
         throw new ApiError('Study session not found.', 404);
       }
       if ((snap.data() as Record<string, unknown>).roomId !== roomId) {
         throw new ApiError('You cannot delete your partner’s study logs.', 403);
       }
-      await deleteDoc(ref);
+      await withFirestoreTimeout(
+        deleteDoc(ref),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Connection dropped before this deletion was confirmed. Reconnect and try again.',
+      );
       return { ok: true };
     } catch (err) {
       if (err instanceof ApiError) throw err;
       logFirestoreError(err, OperationType.DELETE, `sessions/${id}`);
-      throw new ApiError(formatFriendlyFirestoreError(err), 500);
+      throw new ApiError(formatFriendlyFirestoreError(err), 500, !isBrowserOnline());
     }
   },
 

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#1E2028" />
+  <!-- Left & right bookmark ribbons peeking below pages -->
+  <path d="M180 340h34v62l-17-12-17 12V340z" fill="#4A73B5" />
+  <path d="M298 340h34v62l-17-12-17 12V340z" fill="#C75D7F" />
+  <!-- Open journal cover border -->
+  <rect x="96" y="138" width="320" height="224" rx="22" fill="#DCD6CA" opacity="0.22" />
+  <!-- Left warm-paper page -->
+  <path d="M112 158c0-11 9-20 20-20h92c17 0 32 10 32 24v186c-8-10-20-16-34-16h-90c-11 0-20-9-20-20V158z" fill="#F6F4EF" />
+  <!-- Right warm-paper page -->
+  <path d="M400 158c0-11-9-20-20-20h-92c-17 0-32 10-32 24v186c8-10 20-16 34-16h90c11 0 20-9 20-20V158z" fill="#ECE7DC" />
+  <!-- Subtle spine crease -->
+  <line x1="256" y1="158" x2="256" y2="348" stroke="#1E2028" stroke-width="6" stroke-linecap="round" opacity="0.35" />
+  <!-- Left page minimal lines (Vortyx) -->
+  <rect x="142" y="188" width="84" height="10" rx="5" fill="#4A73B5" opacity="0.9" />
+  <rect x="142" y="220" width="76" height="9" rx="4.5" fill="#1E2028" opacity="0.25" />
+  <rect x="142" y="248" width="84" height="9" rx="4.5" fill="#1E2028" opacity="0.25" />
+  <rect x="142" y="276" width="58" height="9" rx="4.5" fill="#1E2028" opacity="0.25" />
+  <!-- Right page minimal lines (Vyraxia) -->
+  <rect x="286" y="188" width="84" height="10" rx="5" fill="#C75D7F" opacity="0.9" />
+  <rect x="286" y="220" width="68" height="9" rx="4.5" fill="#1E2028" opacity="0.25" />
+  <rect x="286" y="248" width="84" height="9" rx="4.5" fill="#1E2028" opacity="0.25" />
+  <rect x="286" y="276" width="52" height="9" rx="4.5" fill="#1E2028" opacity="0.25" />
+</svg>
